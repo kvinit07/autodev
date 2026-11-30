@@ -1,0 +1,85 @@
+id: slugify
+title: Add a slugify helper for URL slugs
+body: |
+  Add `slugify(text: str, max_length: int | None = None) -> str` to `textutils.py`.
+
+  Rules:
+  - lowercase the text and transliterate accented characters to ASCII (`Crème Brûlée` -> `creme-brulee`)
+  - every run of non-alphanumeric characters becomes a single `-`
+  - no leading or trailing `-`
+  - when `max_length` is given, cut the slug to at most that many characters without leaving a trailing `-`
+  - empty or symbol-only input returns an empty string
+files:
+  pyproject.toml: |
+    [tool.pytest.ini_options]
+    pythonpath = ["."]
+  textutils.py: |
+    """Text helpers."""
+
+
+    def truncate(text: str, limit: int) -> str:
+        """Truncate ``text`` to ``limit`` characters, adding an ellipsis when it is cut."""
+        if len(text) <= limit:
+            return text
+        return text[: max(0, limit - 1)] + "…"
+  tests/test_textutils.py: |
+    from textutils import truncate
+
+
+    def test_truncate_short_text_is_unchanged():
+        assert truncate("abc", 5) == "abc"
+
+
+    def test_truncate_long_text():
+        assert truncate("abcdef", 4) == "abc…"
+hidden_tests:
+  tests/test_hidden_slugify.py: |
+    import pytest
+
+    from textutils import slugify
+
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Hello, World!", "hello-world"),
+            ("Crème Brûlée", "creme-brulee"),
+            ("  --Already--Slugged--  ", "already-slugged"),
+            ("a  b\t\nc", "a-b-c"),
+            ("Python 3.12 release", "python-3-12-release"),
+            ("!!!", ""),
+            ("", ""),
+        ],
+    )
+    def test_slugify(text, expected):
+        assert slugify(text) == expected
+
+
+    def test_max_length_cuts_on_boundary():
+        assert slugify("Hello World Again", max_length=11) == "hello-world"
+
+
+    def test_max_length_never_leaves_trailing_dash():
+        assert slugify("Hello World Again", max_length=6) == "hello"
+solution:
+  textutils.py: |
+    """Text helpers."""
+
+    import re
+    import unicodedata
+
+
+    def truncate(text: str, limit: int) -> str:
+        """Truncate ``text`` to ``limit`` characters, adding an ellipsis when it is cut."""
+        if len(text) <= limit:
+            return text
+        return text[: max(0, limit - 1)] + "…"
+
+
+    def slugify(text: str, max_length: int | None = None) -> str:
+        """Return a URL-safe slug for ``text``."""
+        ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+        slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
+        if max_length is not None:
+            slug = slug[:max_length].rstrip("-")
+        return slug

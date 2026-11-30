@@ -1,0 +1,25 @@
+# Render Blueprint — free web service for the autodev control plane.
+# Deploy: Render dashboard → New → Blueprint → select this repository.
+services:
+  - type: web
+    name: autodev
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: AUTODEV_DISPATCH_MODE
+        value: github_actions
+      - key: AUTODEV_DISPATCH_WORKFLOW
+        value: autodev.yml
+      - key: AUTODEV_GITHUB_TOKEN # fine-grained PAT with Actions: read/write on target repos
+        sync: false
+      - key: AUTODEV_GITHUB_WEBHOOK_SECRET
+        generateValue: true
+      - key: AUTODEV_JIRA_WEBHOOK_SECRET
+        generateValue: true
+      - key: AUTODEV_API_TOKEN
+        generateValue: true
+      - key: AUTODEV_JIRA_REPO_MAP # e.g. {"PROJ": "acme/app"}
+        sync: false
+      - key: AUTODEV_DATABASE_URL # optional: Neon free Postgres URL; defaults to ephemeral SQLite
+        sync: false

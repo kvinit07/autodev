@@ -1,0 +1,15 @@
+# Local control plane: docker compose up --build  →  http://localhost:8000
+services:
+  autodev:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - autodev-data:/data
+    restart: unless-stopped
+
+volumes:
+  autodev-data:

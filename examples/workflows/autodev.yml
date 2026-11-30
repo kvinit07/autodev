@@ -1,0 +1,74 @@
+# Copy to .github/workflows/autodev.yml in any repository,
+# then label an issue `autodev` (or comment `/autodev`) to get a tested pull request.
+name: autodev
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: GitHub issue number
+        required: false
+      jira:
+        description: Jira issue key (e.g. PROJ-123)
+        required: false
+      task:
+        description: Free-form task description
+        required: false
+      run_id:
+        description: Control-plane run id
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  models: read # free LLM access through GitHub Models
+
+concurrency:
+  group: autodev-${{ github.event.issue.number || inputs.issue || inputs.jira || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  autodev:
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'autodev') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/autodev') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Set up your project's toolchain here if it is not Python (e.g. actions/setup-node).
+
+      - uses: actions/cache@v4
+        with:
+          path: .autodev/memory.jsonl
+          key: autodev-memory-${{ github.run_id }}
+          restore-keys: autodev-memory-
+
+      - uses: kvinit07/autodev@main
+        with:
+          provider: ${{ vars.AUTODEV_PROVIDER || 'github' }} # or gemini / openai / anthropic ...
+          model: ${{ vars.AUTODEV_MODEL }}
+          api-key: ${{ secrets.AUTODEV_API_KEY }}
+          jira-base-url: ${{ vars.JIRA_BASE_URL }}
+          jira-email: ${{ vars.JIRA_EMAIL }}
+          jira-api-token: ${{ secrets.JIRA_API_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autodev-run-${{ github.run_id }}
+          path: .autodev/runs/
+          retention-days: 14
+          if-no-files-found: ignore

@@ -1,0 +1,86 @@
+id: pagination
+title: Pagination skips the first page and undercounts pages
+body: |
+  `paginate(items, page, per_page)` in `pager.py` is documented as 1-indexed, but `paginate(items, 1, 10)`
+  currently returns the *second* page. `total_pages(21, 10)` also returns 2 instead of 3.
+
+  Expected behaviour:
+  - pages are 1-indexed; a page past the end returns an empty list
+  - `total_pages` rounds up (`total_pages(0, 10) == 0`)
+  - `paginate` raises `ValueError` when `page < 1` or `per_page < 1`
+  - `total_pages` raises `ValueError` when `per_page < 1`
+files:
+  pyproject.toml: |
+    [tool.pytest.ini_options]
+    pythonpath = ["."]
+  pager.py: |
+    """Pagination helpers."""
+
+
+    def paginate(items, page, per_page):
+        """Return the items shown on ``page`` (1-indexed)."""
+        start = page * per_page
+        return items[start : start + per_page]
+
+
+    def total_pages(count, per_page):
+        """Number of pages needed to show ``count`` items."""
+        return count // per_page
+  tests/test_pager.py: |
+    from pager import paginate
+
+
+    def test_paginate_returns_a_list():
+        assert isinstance(paginate([1, 2, 3], 1, 2), list)
+hidden_tests:
+  tests/test_hidden_pager.py: |
+    import pytest
+
+    from pager import paginate, total_pages
+
+
+    def test_first_page():
+        assert paginate(list(range(25)), 1, 10) == list(range(10))
+
+
+    def test_last_partial_page():
+        assert paginate(list(range(25)), 3, 10) == [20, 21, 22, 23, 24]
+
+
+    def test_page_past_end_is_empty():
+        assert paginate(list(range(5)), 3, 10) == []
+
+
+    def test_total_pages_rounds_up():
+        assert total_pages(21, 10) == 3
+        assert total_pages(20, 10) == 2
+        assert total_pages(0, 10) == 0
+
+
+    @pytest.mark.parametrize(("page", "per_page"), [(0, 10), (-1, 10), (1, 0)])
+    def test_invalid_arguments(page, per_page):
+        with pytest.raises(ValueError):
+            paginate([1, 2, 3], page, per_page)
+
+
+    def test_total_pages_invalid():
+        with pytest.raises(ValueError):
+            total_pages(10, 0)
+solution:
+  pager.py: |
+    """Pagination helpers."""
+
+
+    def paginate(items, page, per_page):
+        """Return the items shown on ``page`` (1-indexed)."""
+        if page < 1 or per_page < 1:
+            raise ValueError("page and per_page must be >= 1")
+        start = (page - 1) * per_page
+        return items[start : start + per_page]
+
+
+    def total_pages(count, per_page):
+        """Number of pages needed to show ``count`` items."""
+        if per_page < 1:
+            raise ValueError("per_page must be >= 1")
+        return -(-count // per_page)

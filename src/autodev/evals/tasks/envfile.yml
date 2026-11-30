@@ -1,0 +1,94 @@
+id: envfile
+title: Make the .env parser robust
+body: |
+  `parse_env` in `envfile.py` crashes or returns wrong values on real-world `.env` files. It must:
+  - ignore blank lines and full-line comments starting with `#`
+  - accept an optional `export ` prefix
+  - strip whitespace around keys and values
+  - strip matching surrounding single or double quotes from values (`A="x y"` -> `x y`)
+  - keep `=` characters inside values (`URL=a=b` -> `a=b`)
+  - drop inline comments starting with ` #` for unquoted values only (`A=1 # note` -> `1`,
+    but `A="1 # kept"` -> `1 # kept`)
+  - raise `ValueError` that mentions the line number for non-comment lines without `=`
+files:
+  pyproject.toml: |
+    [tool.pytest.ini_options]
+    pythonpath = ["."]
+  envfile.py: |
+    """Parse .env style files."""
+
+
+    def parse_env(text: str) -> dict[str, str]:
+        result = {}
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            key, value = line.split("=", 1)
+            result[key] = value
+        return result
+  tests/test_envfile.py: |
+    from envfile import parse_env
+
+
+    def test_simple_pairs():
+        assert parse_env("A=1\nB=2") == {"A": "1", "B": "2"}
+hidden_tests:
+  tests/test_hidden_envfile.py: |
+    import pytest
+
+    from envfile import parse_env
+
+
+    def test_comments_and_blank_lines():
+        assert parse_env("# comment\n\nA=1\n   # indented comment\n") == {"A": "1"}
+
+
+    def test_export_prefix_and_whitespace():
+        assert parse_env("export  KEY = value  ") == {"KEY": "value"}
+
+
+    def test_quotes():
+        assert parse_env("A=\"x y\"\nB='single'") == {"A": "x y", "B": "single"}
+
+
+    def test_equals_inside_value():
+        assert parse_env("URL=postgres://u:p@h/db?sslmode=require") == {"URL": "postgres://u:p@h/db?sslmode=require"}
+
+
+    def test_inline_comments():
+        assert parse_env("A=1 # note\nB=\"1 # kept\"") == {"A": "1", "B": "1 # kept"}
+
+
+    def test_hash_without_space_is_value():
+        assert parse_env("COLOR=#fff") == {"COLOR": "#fff"}
+
+
+    def test_invalid_line_mentions_line_number():
+        with pytest.raises(ValueError, match="3"):
+            parse_env("A=1\n# ok\nnot a pair")
+solution:
+  envfile.py: |
+    """Parse .env style files."""
+
+
+    def _unquote(value: str) -> str:
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            return value[1:-1]
+        if " #" in value:
+            value = value.split(" #", 1)[0]
+        return value.strip()
+
+
+    def parse_env(text: str) -> dict[str, str]:
+        result: dict[str, str] = {}
+        for number, raw in enumerate(text.splitlines(), 1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            if "=" not in line:
+                raise ValueError(f"line {number}: expected KEY=VALUE")
+            key, value = line.split("=", 1)
+            result[key.strip()] = _unquote(value.strip())
+        return result

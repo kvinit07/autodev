@@ -1,0 +1,8 @@
+# autodev configuration for this repository (dogfooding). See README → "Per-repository config".
+setup: python -m pip install -q -e ".[dev]"
+test: python -m pytest -q
+instructions: |
+  Python 3.11+, fully type-hinted, formatted with ruff (line length 110).
+  Add focused pytest tests next to the existing ones in tests/; keep tests hermetic (no network).
+protected_paths:
+  - "src/autodev/security.py" # the agent must never weaken its own guardrails

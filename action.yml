@@ -1,0 +1,103 @@
+name: autodev
+description: Autonomous software engineer — turns GitHub issues and Jira tickets into tested pull requests.
+author: Vinit Kashyap
+branding:
+  icon: cpu
+  color: purple
+
+inputs:
+  github-token:
+    description: Token used to read issues, push the branch and open the pull request.
+    default: ${{ github.token }}
+  provider:
+    description: "LLM provider: github | gemini | openai | anthropic | groq | openrouter | ollama | custom"
+    default: github
+  model:
+    description: Model name for the provider (empty = provider default).
+    default: ""
+  api-key:
+    description: Provider API key. Not needed for provider=github (uses github-token with models:read).
+    default: ""
+  base-url:
+    description: Override the provider base URL (required for provider=custom).
+    default: ""
+  review-model:
+    description: Optional separate model for the self-review pass.
+    default: ""
+  max-steps:
+    description: Maximum tool-using agent steps.
+    default: "40"
+  max-cost-usd:
+    description: Hard cost ceiling per run (only enforced when prices are configured).
+    default: "5"
+  max-context-tokens:
+    description: Input-token budget per request (empty = provider default).
+    default: ""
+  sandbox:
+    description: "local (the runner VM is the sandbox) | docker"
+    default: local
+  python-version:
+    description: Python used to run autodev and, by default, the repository's tests.
+    default: "3.12"
+  jira-base-url:
+    description: Jira site URL, e.g. https://acme.atlassian.net
+    default: ""
+  jira-email:
+    description: Jira Cloud account email (leave empty for Jira Server/DC personal access tokens).
+    default: ""
+  jira-api-token:
+    description: Jira API token / PAT.
+    default: ""
+  server-url:
+    description: Optional autodev control-plane URL to report results to.
+    default: ""
+  server-token:
+    description: API token for the control plane.
+    default: ""
+
+outputs:
+  status:
+    description: succeeded | partial | no_changes | needs_info | failed | skipped
+    value: ${{ steps.run.outputs.status }}
+  pr-url:
+    description: URL of the opened or updated pull request.
+    value: ${{ steps.run.outputs.pr-url }}
+  run-id:
+    description: autodev run id (matches the uploaded trace artifact).
+    value: ${{ steps.run.outputs.run-id }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install autodev (isolated from the project's dependencies)
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/autodev-venv"
+        "$RUNNER_TEMP/autodev-venv/bin/python" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+
+    - name: Run autodev
+      id: run
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        AUTODEV_PROVIDER: ${{ inputs.provider }}
+        AUTODEV_MODEL: ${{ inputs.model }}
+        AUTODEV_API_KEY: ${{ inputs.api-key }}
+        AUTODEV_BASE_URL: ${{ inputs.base-url }}
+        AUTODEV_REVIEW_MODEL: ${{ inputs.review-model }}
+        AUTODEV_MAX_STEPS: ${{ inputs.max-steps }}
+        AUTODEV_MAX_COST_USD: ${{ inputs.max-cost-usd }}
+        AUTODEV_MAX_CONTEXT_TOKENS: ${{ inputs.max-context-tokens }}
+        AUTODEV_SANDBOX: ${{ inputs.sandbox }}
+        AUTODEV_JIRA_BASE_URL: ${{ inputs.jira-base-url }}
+        AUTODEV_JIRA_EMAIL: ${{ inputs.jira-email }}
+        AUTODEV_JIRA_API_TOKEN: ${{ inputs.jira-api-token }}
+        AUTODEV_SERVER_URL: ${{ inputs.server-url }}
+        AUTODEV_API_TOKEN: ${{ inputs.server-token }}
+        AUTODEV_COMMIT_AUTHOR_NAME: github-actions[bot]
+        AUTODEV_COMMIT_AUTHOR_EMAIL: 41898283+github-actions[bot]@users.noreply.github.com
+      run: '"$RUNNER_TEMP/autodev-venv/bin/autodev" action'

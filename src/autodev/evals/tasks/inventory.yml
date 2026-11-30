@@ -1,0 +1,125 @@
+id: inventory
+title: Inventory allows negative stock
+body: |
+  `Inventory.remove` in `inventory.py` happily drives stock negative and leaves zero-quantity SKUs in `items()`.
+
+  Expected behaviour:
+  1. Removing more than is in stock raises a new `InsufficientStock` exception (a subclass of `ValueError`,
+     defined in `inventory.py`) and leaves the stock unchanged.
+  2. Removing an unknown SKU raises `InsufficientStock`.
+  3. `qty` must be positive for `remove`, exactly like `add` (raise `ValueError`).
+  4. When a SKU reaches zero it disappears from `items()`.
+files:
+  pyproject.toml: |
+    [tool.pytest.ini_options]
+    pythonpath = ["."]
+  inventory.py: |
+    """In-memory stock keeping."""
+
+
+    class Inventory:
+        def __init__(self) -> None:
+            self._stock: dict[str, int] = {}
+
+        def add(self, sku: str, qty: int) -> None:
+            if qty <= 0:
+                raise ValueError("qty must be positive")
+            self._stock[sku] = self._stock.get(sku, 0) + qty
+
+        def remove(self, sku: str, qty: int) -> None:
+            self._stock[sku] = self._stock.get(sku, 0) - qty
+
+        def quantity(self, sku: str) -> int:
+            return self._stock.get(sku, 0)
+
+        def items(self) -> dict[str, int]:
+            return dict(self._stock)
+  tests/test_inventory.py: |
+    from inventory import Inventory
+
+
+    def test_add_accumulates():
+        inv = Inventory()
+        inv.add("apple", 2)
+        inv.add("apple", 3)
+        assert inv.quantity("apple") == 5
+hidden_tests:
+  tests/test_hidden_inventory.py: |
+    import pytest
+
+    from inventory import InsufficientStock, Inventory
+
+
+    def make():
+        inv = Inventory()
+        inv.add("apple", 5)
+        return inv
+
+
+    def test_insufficient_stock_is_value_error():
+        assert issubclass(InsufficientStock, ValueError)
+
+
+    def test_remove_partial():
+        inv = make()
+        inv.remove("apple", 2)
+        assert inv.quantity("apple") == 3
+
+
+    def test_remove_too_many_raises_and_keeps_stock():
+        inv = make()
+        with pytest.raises(InsufficientStock):
+            inv.remove("apple", 6)
+        assert inv.quantity("apple") == 5
+
+
+    def test_remove_unknown_sku():
+        with pytest.raises(InsufficientStock):
+            Inventory().remove("pear", 1)
+
+
+    @pytest.mark.parametrize("qty", [0, -1])
+    def test_remove_requires_positive_qty(qty):
+        with pytest.raises(ValueError):
+            make().remove("apple", qty)
+
+
+    def test_zero_stock_disappears():
+        inv = make()
+        inv.remove("apple", 5)
+        assert inv.items() == {}
+        assert inv.quantity("apple") == 0
+solution:
+  inventory.py: |
+    """In-memory stock keeping."""
+
+
+    class InsufficientStock(ValueError):
+        """Raised when removing more units than are in stock."""
+
+
+    class Inventory:
+        def __init__(self) -> None:
+            self._stock: dict[str, int] = {}
+
+        def add(self, sku: str, qty: int) -> None:
+            if qty <= 0:
+                raise ValueError("qty must be positive")
+            self._stock[sku] = self._stock.get(sku, 0) + qty
+
+        def remove(self, sku: str, qty: int) -> None:
+            if qty <= 0:
+                raise ValueError("qty must be positive")
+            available = self._stock.get(sku, 0)
+            if qty > available:
+                raise InsufficientStock(f"cannot remove {qty} x {sku}: only {available} in stock")
+            if qty == available:
+                del self._stock[sku]
+            else:
+                self._stock[sku] = available - qty
+
+        def quantity(self, sku: str) -> int:
+            return self._stock.get(sku, 0)
+
+        def items(self) -> dict[str, int]:
+            return dict(self._stock)
