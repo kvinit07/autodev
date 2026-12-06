@@ -10,6 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from autodev import __version__
 from autodev.config import PROVIDERS, ConfigError, Settings
@@ -133,8 +134,10 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         )
         check(
             "LLM credentials",
-            bool(key) or settings.provider in {"ollama", "custom"},
-            ", ".join(preset.key_envs) or "none needed",
+            bool(key) or settings.uses_oauth() or settings.provider in {"ollama", "custom"},
+            f"OAuth2 client credentials via {urlparse(str(settings.oauth_token_url)).netloc}"
+            if settings.uses_oauth()
+            else ", ".join(preset.key_envs) or "none needed",
         )
         info("context budget", f"{settings.context_budget():,} input tokens per request")
     except ConfigError as exc:

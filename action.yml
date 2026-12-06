@@ -10,7 +10,7 @@ inputs:
     description: Token used to read issues, push the branch and open the pull request.
     default: ${{ github.token }}
   provider:
-    description: "LLM provider: github | gemini | openai | anthropic | groq | openrouter | ollama | custom"
+    description: "LLM provider: github | gemini | cerebras | openai | azure | anthropic | groq | openrouter | ollama | custom"
     default: github
   model:
     description: Model name for the provider (empty = provider default).
@@ -19,7 +19,7 @@ inputs:
     description: Provider API key. Not needed for provider=github (uses github-token with models:read).
     default: ""
   base-url:
-    description: Override the provider base URL (required for provider=custom).
+    description: Override the provider base URL (required for provider=custom; the endpoint for provider=azure).
     default: ""
   review-model:
     description: Optional separate model for the self-review pass.

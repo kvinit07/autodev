@@ -96,6 +96,9 @@ bypass edit tools) → secret scan of the final diff → redaction of all outbou
 - **fails fast** when a quota resets far in the future (e.g. daily limits) instead of hanging a runner;
 - learns provider quirks from 400s (`max_tokens` → `max_completion_tokens`, unsupported `temperature`,
   `response_format`, `tool_choice`, oversized `max_tokens`) and remembers them for the rest of the run;
+- authenticates with API keys or **OAuth2 client credentials** (bearer tokens cached, refreshed before expiry
+  and once after a 401 — runs outlive one-hour gateway tokens) and speaks Azure OpenAI's
+  `/openai/deployments/{name}?api-version=` routing, with optional extra headers for API gateways;
 - `MeteredLLM` enforces token/cost/deadline budgets before every call and traces latency and usage.
 
 ## 7. Control plane

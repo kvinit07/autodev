@@ -135,3 +135,123 @@ def test_assistant_tool_call_messages_serialise_to_openai_format():
         "tool_call_id": "c1",
         "content": "out",
     }
+
+
+def test_azure_oauth_gateway_request_shape_token_cache_and_refresh_on_401(tmp_path):
+    from urllib.parse import parse_qsl
+
+    from autodev.config import Settings
+    from autodev.llm import create_llm
+
+    dotenv = tmp_path / "dotenv"  # gateway settings usually live in a dotenv file, not the process env
+    dotenv.write_text(
+        'AZURE_OPENAI_ENDPOINT=" https://gw.test/ai/1.0/ "\n'
+        "OPENAI_API_VERSION=2025-01-01-preview\n"
+        """AUTODEV_EXTRA_HEADERS='{"projectId": "proj-123456"}'\n"""
+    )
+    settings = Settings(
+        _env_file=dotenv,
+        provider="azure",
+        model="gpt-x_2026",
+        oauth_token_url="https://login.test/oauth2/token",
+        oauth_client_id="client-1",
+        oauth_client_secret="s3cret-value",
+        oauth_scope="https://gw.test/.default",
+    )
+    token_forms: list[dict] = []
+    chats: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "login.test":
+            token_forms.append(dict(parse_qsl(request.content.decode())))
+            return httpx.Response(200, json={"access_token": f"tok-{len(token_forms)}", "expires_in": 3599})
+        chats.append(request)
+        if len(chats) == 2:  # the gateway rejects the cached token (expired / revoked)
+            return httpx.Response(401, json={"error": "invalid token"})
+        return ok({"role": "assistant", "content": "pong"})
+
+    llm = create_llm(settings, transport=httpx.MockTransport(handler))
+    assert llm.chat([Message("user", "hi")]).message.content == "pong"
+    assert llm.chat([Message("user", "again")]).message.content == "pong"
+
+    assert token_forms[0] == {
+        "grant_type": "client_credentials",
+        "client_id": "client-1",
+        "client_secret": "s3cret-value",
+        "scope": "https://gw.test/.default",
+    }
+    assert len(token_forms) == 2  # cached for the second call, refreshed once after the 401
+    assert [c.headers["authorization"] for c in chats] == ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2"]
+    assert str(chats[0].url) == (
+        "https://gw.test/ai/1.0/openai/deployments/gpt-x_2026/chat/completions?api-version=2025-01-01-preview"
+    )
+    assert chats[0].headers["projectid"] == "proj-123456" and "api-key" not in chats[0].headers
+    body = json.loads(chats[0].content)
+    assert "max_completion_tokens" in body and "max_tokens" not in body
+    assert "s3cret-value" in settings.secret_values()
+
+
+def test_persistent_401_fails_after_a_single_token_refresh():
+    class Tokens:
+        invalidated = 0
+
+        def token(self) -> str:
+            return f"t{self.invalidated}"
+
+        def invalidate(self) -> None:
+            self.invalidated += 1
+
+    tokens = Tokens()
+    llm, _ = make(lambda r: httpx.Response(401, text="invalid token"), token_provider=tokens)
+    with pytest.raises(LLMError, match="401"):
+        llm.chat([Message("user", "hi")])
+    assert tokens.invalidated == 1
+
+
+def test_oauth_token_refreshes_before_expiry_and_retries_transient_errors():
+    from autodev.llm.auth import OAuthClientCredentials
+
+    now = [0.0]
+    statuses = iter([503, 200, 200])
+    issued: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status = next(statuses)
+        if status != 200:
+            return httpx.Response(status, text="unavailable")
+        issued.append(1)
+        return httpx.Response(200, json={"access_token": f"tok-{len(issued)}", "expires_in": 3600})
+
+    sleeps: list[float] = []
+    provider = OAuthClientCredentials(
+        "https://login.test/token",
+        "id",
+        "secret",
+        transport=httpx.MockTransport(handler),
+        sleep=sleeps.append,
+        clock=lambda: now[0],
+    )
+    assert provider.token() == "tok-1" and len(sleeps) == 1
+    now[0] = 3000.0  # still more than the refresh margin away from expiry
+    assert provider.token() == "tok-1"
+    now[0] = 3400.0  # inside the margin: refreshed proactively, before the gateway rejects it
+    assert provider.token() == "tok-2"
+
+
+def test_azure_api_key_is_sent_in_the_api_key_header():
+    from autodev.config import Settings
+    from autodev.llm import create_llm
+
+    settings = Settings(
+        _env_file=None, provider="azure", base_url="https://res.test", model="dep", api_key="azure-key-1"
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return ok({"role": "assistant", "content": "ok"})
+
+    create_llm(settings, transport=httpx.MockTransport(handler)).chat([Message("user", "hi")])
+    assert seen[0].headers["api-key"] == "azure-key-1" and "authorization" not in seen[0].headers
+    assert seen[0].url.path == "/openai/deployments/dep/chat/completions"
+    assert seen[0].url.params["api-version"] == "2024-10-21"

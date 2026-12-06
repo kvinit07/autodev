@@ -1,8 +1,9 @@
 """HTTP client for any OpenAI-compatible Chat Completions endpoint.
 
-Works with OpenAI, GitHub Models, Google Gemini, Anthropic, Groq, OpenRouter, Ollama, vLLM, LM Studio...
-Handles retries with jittered backoff (honouring Retry-After), fails fast on long quota waits, and
-self-adapts to provider quirks (``max_completion_tokens``, unsupported ``temperature``/``response_format``).
+Works with OpenAI, Azure OpenAI, GitHub Models, Google Gemini, Anthropic, Groq, OpenRouter, Ollama, vLLM...
+Handles retries with jittered backoff (honouring Retry-After), fails fast on long quota waits,
+self-adapts to provider quirks (``max_completion_tokens``, unsupported ``temperature``/``response_format``)
+and refreshes OAuth bearer tokens when a gateway rejects an expired one.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from autodev.llm.auth import TokenProvider
 from autodev.llm.base import (
     ContextLengthError,
     LLMError,
@@ -60,26 +62,35 @@ class OpenAICompatLLM:
         max_output_tokens: int = 4096,
         temperature: float | None = 0.0,
         extra_headers: dict[str, str] | None = None,
+        api_key_header: str = "Authorization",
+        token_provider: TokenProvider | None = None,
+        query_params: dict[str, str] | None = None,
+        use_max_completion_tokens: bool = False,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         headers = {"Content-Type": "application/json", "User-Agent": "autodev/0.1"}
         if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
+            if api_key_header.lower() == "authorization":
+                headers["Authorization"] = f"Bearer {api_key}"
+            else:  # e.g. Azure's `api-key` header
+                headers[api_key_header] = api_key
         headers.update(extra_headers or {})
         self.model = model
         self._client = httpx.Client(
             base_url=base_url.rstrip("/") + "/",
             headers=headers,
+            params=query_params,
             timeout=httpx.Timeout(timeout_s, connect=20.0),
             transport=transport,
         )
+        self._token_provider = token_provider
         self._max_retries = max_retries
         self._max_wait_s = max_wait_s
         self._max_output_tokens = max_output_tokens
         self._temperature = temperature
         self._sleep = sleep
-        self._use_max_completion_tokens = False
+        self._use_max_completion_tokens = use_max_completion_tokens
         self._dropped: set[str] = set()
 
     def close(self) -> None:
@@ -98,15 +109,21 @@ class OpenAICompatLLM:
         payload = self._payload(messages, tools, json_mode, max_tokens, temperature)
         attempt = 0
         adaptations = 0
+        token_refreshed = False
         while True:
             started = time.monotonic()
             try:
-                response = self._client.post("chat/completions", json=payload)
+                response = self._client.post("chat/completions", json=payload, headers=self._auth_headers())
             except httpx.TransportError as exc:
                 if attempt >= self._max_retries:
                     raise LLMError(f"LLM request failed after {attempt + 1} attempts: {exc}") from exc
                 attempt += 1
                 self._sleep(self._backoff(attempt))
+                continue
+
+            if response.status_code == 401 and self._token_provider is not None and not token_refreshed:
+                token_refreshed = True  # the token may have expired or been revoked: fetch a new one once
+                self._token_provider.invalidate()
                 continue
 
             if response.status_code == 200:
@@ -149,6 +166,11 @@ class OpenAICompatLLM:
             raise LLMError(f"LLM HTTP {response.status_code}: {body[:800]}")
 
     # ------------------------------------------------------------------------------------------
+    def _auth_headers(self) -> dict[str, str] | None:
+        if self._token_provider is None:
+            return None
+        return {"Authorization": f"Bearer {self._token_provider.token()}"}
+
     def _payload(
         self,
         messages: Sequence[Message],

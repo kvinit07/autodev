@@ -48,7 +48,7 @@ flowchart LR
 | **Context management** | Progressive compaction that never splits a tool call from its result — works even with ~8k-token free tiers |
 | **Observability** | JSONL trace + transcript + report + patch per run (uploaded as an Actions artifact), job summary, control-plane dashboard |
 | **Evals** | Hidden-test-graded benchmark (`autodev eval`) and SWE-bench predictions export (`autodev swebench`) |
-| **Providers** | Any OpenAI-compatible API: GitHub Models, Gemini, OpenAI, Anthropic, Groq, OpenRouter, Ollama, vLLM… with retry/backoff, quota-aware fail-fast and automatic parameter adaptation |
+| **Providers** | Any OpenAI-compatible API: GitHub Models, Gemini, Cerebras, OpenAI, Azure OpenAI, Anthropic, Groq, OpenRouter, Ollama, vLLM… with retry/backoff, quota-aware fail-fast, automatic parameter adaptation and OAuth2 client-credentials for enterprise API gateways |
 
 ## Quickstart (local)
 
@@ -60,6 +60,9 @@ source .venv/bin/activate
 # Pick a free provider:
 export AUTODEV_PROVIDER=github GITHUB_TOKEN=$(gh auth token)      # GitHub Models
 # export AUTODEV_PROVIDER=gemini GEMINI_API_KEY=...               # Gemini free tier (large context)
+# export AUTODEV_PROVIDER=cerebras CEREBRAS_API_KEY=...           # Cerebras free tier: OpenAI gpt-oss-120b
+# export AUTODEV_PROVIDER=azure AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com \
+#        AUTODEV_MODEL=<deployment> AZURE_OPENAI_API_KEY=...      # Azure OpenAI (or AUTODEV_OAUTH_* below)
 
 autodev doctor --ping                # verify config + a real round-trip to the model
 
@@ -95,10 +98,13 @@ All settings are environment variables (12-factor); a `.env` file in the working
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AUTODEV_PROVIDER` | `github` | `github`, `gemini`, `openai`, `anthropic`, `groq`, `openrouter`, `ollama`, `custom` |
-| `AUTODEV_MODEL` / `AUTODEV_REVIEW_MODEL` | provider default | model for the agent / for self-review |
-| `AUTODEV_API_KEY` | provider env var | or `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …; GitHub Models uses `GITHUB_TOKEN` |
-| `AUTODEV_BASE_URL` | provider default | any OpenAI-compatible endpoint (`custom`) |
+| `AUTODEV_PROVIDER` | `github` | `github`, `gemini`, `cerebras`, `openai`, `azure`, `anthropic`, `groq`, `openrouter`, `ollama`, `custom` |
+| `AUTODEV_MODEL` / `AUTODEV_REVIEW_MODEL` | provider default | model for the agent / for self-review (Azure: the deployment name) |
+| `AUTODEV_API_KEY` | provider env var | or `GEMINI_API_KEY`, `CEREBRAS_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …; GitHub Models uses `GITHUB_TOKEN` |
+| `AUTODEV_BASE_URL` | provider default | any OpenAI-compatible endpoint (`custom`); for `azure` the resource/gateway endpoint (or `AZURE_OPENAI_ENDPOINT`) |
+| `AUTODEV_AZURE_API_VERSION` | `2024-10-21` | Azure OpenAI `api-version` (or `OPENAI_API_VERSION` / `AZURE_OPENAI_API_VERSION`) |
+| `AUTODEV_OAUTH_TOKEN_URL`, `AUTODEV_OAUTH_CLIENT_ID`, `AUTODEV_OAUTH_CLIENT_SECRET`, `AUTODEV_OAUTH_SCOPE` | — | OAuth2 client credentials for LLM gateways that require short-lived bearer tokens; tokens are cached, refreshed before expiry and after a 401, and take precedence over API keys |
+| `AUTODEV_EXTRA_HEADERS` | — | JSON object of extra headers for every LLM request, e.g. `{"projectId": "…"}` (values are treated as secrets) |
 | `AUTODEV_MAX_CONTEXT_TOKENS` | per provider | input budget per request (7k for GitHub Models' free tier) |
 | `AUTODEV_MAX_STEPS` / `AUTODEV_MAX_FIX_ITERATIONS` / `AUTODEV_MAX_REVIEW_ROUNDS` | 40 / 3 / 1 | agent budgets |
 | `AUTODEV_MAX_TOTAL_TOKENS` / `AUTODEV_MAX_COST_USD` / `AUTODEV_RUN_TIMEOUT_S` | 3M / 5 / 3600 | hard run budgets (set `AUTODEV_PRICE_INPUT_PER_MTOK` / `AUTODEV_PRICE_OUTPUT_PER_MTOK` to enforce cost) |

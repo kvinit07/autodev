@@ -17,6 +17,30 @@ limits.
      context compaction; best for small repositories and demos.
    - **Gemini (free tier, large context)** — create a key in Google AI Studio, then set the repository
      variable `AUTODEV_PROVIDER=gemini` and the secret `AUTODEV_API_KEY`.
+   - **Cerebras (free tier, OpenAI's open-weight gpt-oss-120b, very fast)** — create a key at
+     cloud.cerebras.ai, then set `AUTODEV_PROVIDER=cerebras` and the secret `AUTODEV_API_KEY`.
+   - **Azure OpenAI (including deployments behind an API gateway)** — set `provider: azure`, `model:` to the
+     deployment name and `base-url:` to the endpoint. Authenticate with an API key (`api-key:`), or, for
+     gateways that issue short-lived tokens, with OAuth2 client credentials passed as step `env:`:
+
+     ```yaml
+     - uses: kvinit07/autodev@main
+       with:
+         provider: azure
+         model: ${{ vars.AUTODEV_MODEL }}          # deployment name
+         base-url: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+       env:
+         OPENAI_API_VERSION: ${{ vars.OPENAI_API_VERSION }}
+         AUTODEV_OAUTH_TOKEN_URL: ${{ vars.AUTODEV_OAUTH_TOKEN_URL }}
+         AUTODEV_OAUTH_SCOPE: ${{ vars.AUTODEV_OAUTH_SCOPE }}
+         AUTODEV_OAUTH_CLIENT_ID: ${{ vars.AUTODEV_OAUTH_CLIENT_ID }}
+         AUTODEV_OAUTH_CLIENT_SECRET: ${{ secrets.AUTODEV_OAUTH_CLIENT_SECRET }}
+         AUTODEV_EXTRA_HEADERS: ${{ secrets.AUTODEV_EXTRA_HEADERS }}   # e.g. {"projectId": "..."}
+     ```
+
+     The runner must be able to reach the endpoint (private gateways need a self-hosted runner).
+     Reasoning deployments (o-series, GPT-5.x) are handled automatically: autodev sends
+     `max_completion_tokens` and drops unsupported parameters such as `temperature`.
    - Any other provider — set `AUTODEV_PROVIDER`, `AUTODEV_MODEL` (variables) and `AUTODEV_API_KEY` (secret).
 5. Create the `autodev` label, then label an issue or comment `/autodev`.
 

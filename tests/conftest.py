@@ -12,6 +12,7 @@ _SENSITIVE_PREFIXES = (
     "GITHUB_",
     "GH_TOKEN",
     "OPENAI_",
+    "AZURE_OPENAI_",
     "ANTHROPIC_",
     "GEMINI_",
     "GOOGLE_API",
